@@ -137,21 +137,19 @@ func NewBaseAppSuiteWithSnapshots(t *testing.T, cfg SnapshotsConfig, opts ...fun
 
 		// wait for snapshot to be taken, since it happens asynchronously
 		if cfg.snapshotInterval > 0 && uint64(height)%cfg.snapshotInterval == 0 {
-			start := time.Now()
-			for {
-				if time.Since(start) > snapshotTimeout {
-					t.Errorf("timed out waiting for snapshot after %v", snapshotTimeout)
+			// The snapshot is visible before pruning finishes. Wait for both so the
+			// next test height cannot race the previous snapshot's prune operation.
+			require.Eventually(t, func() bool {
+				items, err := snapshotStore.List()
+				if err != nil {
+					t.Errorf("list snapshots: %v", err)
+					return false
 				}
-
-				snapshot, err := snapshotStore.Get(uint64(height), snapshottypes.CurrentFormat)
-				require.NoError(t, err)
-
-				if snapshot != nil {
-					break
+				if len(items) == 0 || items[0].Height != uint64(height) {
+					return false
 				}
-
-				time.Sleep(100 * time.Millisecond)
-			}
+				return cfg.snapshotKeepRecent == 0 || uint32(len(items)) <= cfg.snapshotKeepRecent
+			}, snapshotTimeout, 100*time.Millisecond, "snapshot at height %d", height)
 		}
 	}
 
