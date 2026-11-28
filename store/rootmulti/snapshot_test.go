@@ -122,13 +122,13 @@ func TestMultistoreSnapshot_Checksum(t *testing.T) {
 		format      uint32
 		chunkHashes []string
 	}{
-		{1, []string{
-			"503e5b51b657055b77e88169fadae543619368744ad15f1de0736c0a20482f24",
-			"e1a0daaa738eeb43e778aefd2805e3dd720798288a410b06da4b8459c4d8f72e",
-			"aa048b4ee0f484965d7b3b06822cf0772cdcaad02f3b1b9055e69f2cb365ef3c",
-			"7921eaa3ed4921341e504d9308a9877986a879fe216a099c86e8db66fcba4c63",
-			"a4a864e6c02c9fca5837ec80dc84f650b25276ed7e4820cf7516ced9f9901b86",
-			"980925390cc50f14998ecb1e87de719ca9dd7e72f5fefbe445397bf670f36c31",
+		{snapshottypes.CurrentFormat, []string{
+			"d01aee7f62d95ce6e4220e6669adf6e0cc670b7ea52ea9f81ed4031cfbe25364",
+			"f696749162377cf15849442132e56bf403fe17806c22360b6e6b2b25b6223b43",
+			"e22342e0ffa775547cd31d1a294dc312c6929e3c92593b539b6d16cb1852b4dc",
+			"8acacdc885166707faf75a6cd8acfd834e6ffea1a9379bc4f4dbacd27513f08b",
+			"d2d3db2304d277e30eae0d1ee478d2a53ec40ef97c39ba52192f015adb97a9e3",
+			"83d9c23456adf1249630a7da7da6717a490b8a57b80883ce9bbdc0a3f97bbcf7",
 		}},
 	}
 	for _, tc := range testcases {
@@ -154,6 +154,32 @@ func TestMultistoreSnapshot_Checksum(t *testing.T) {
 				"Snapshot output for format %v has changed", tc.format)
 		})
 	}
+}
+
+// The production SDK v0.47.15-iavl-v1-kava.1, built with Go 1.22.8, emitted
+// this format-3 chunk from newMultiStoreWithMixedMountsAndBasicData at height 3.
+func TestRestoreGo122Format3Snapshot(t *testing.T) {
+	chunk, err := hex.DecodeString("78da4ccb310a4231108461661779be2da79a3257504f60729224a808d69e5f5883" +
+		"d8fd0cf3edb1c5e1d9dfaf53f018e80484cc41982c73122edbb905a6ac206bc88a" +
+		"fdf8398f57e2b67825eecb5479f98e8d78c8736cf23f7ef9040000ffffb4640e4f")
+	require.NoError(t, err)
+	hash := sha256.Sum256(chunk)
+	require.Equal(t, "e3b5a8aa4e432161f05cb94038787ff4a4cc0355304138ee46feff73277030cb", hex.EncodeToString(hash[:]))
+
+	target := newMultiStoreWithMixedMounts(dbm.NewMemDB())
+	store, err := snapshots.NewStore(dbm.NewMemDB(), t.TempDir())
+	require.NoError(t, err)
+	manager := snapshots.NewManager(store, snapshottypes.NewSnapshotOptions(1, 1), target, nil, log.NewNopLogger())
+	snapshot := snapshottypes.Snapshot{
+		Height: 3, Format: 3, Chunks: 1, Hash: hash[:],
+		Metadata: snapshottypes.Metadata{ChunkHashes: [][]byte{hash[:]}},
+	}
+	require.NoError(t, manager.Restore(snapshot))
+	complete, err := manager.RestoreChunk(chunk)
+	require.NoError(t, err)
+	require.True(t, complete)
+	require.EqualValues(t, 3, target.LastCommitID().Version)
+	require.Equal(t, "79e95bef7582a0f123b6d9af0497e5ced1c84fc9dd86338a1249987b19f73709", hex.EncodeToString(target.LastCommitID().Hash))
 }
 
 func TestMultistoreSnapshot_Errors(t *testing.T) {
