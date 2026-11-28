@@ -188,6 +188,10 @@ func TestArmor(t *testing.T) {
 	data := []byte("somedata")
 	armorStr := crypto.EncodeArmor(blockType, nil, data)
 
+	// The previous x/crypto encoder wrote this exact format, including its CRC24.
+	const legacyArmor = "-----BEGIN MINT TEST-----\n\nc29tZWRhdGE=\n=dcN7\n-----END MINT TEST-----"
+	require.Equal(t, legacyArmor, armorStr)
+
 	// Decode armorStr and test for equivalence.
 	blockType2, _, data2, err := crypto.DecodeArmor(armorStr)
 	require.Nil(t, err, "%+v", err)
