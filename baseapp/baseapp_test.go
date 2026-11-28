@@ -54,12 +54,37 @@ type (
 	}
 )
 
+// snapshotTestLogger signals when the async snapshot worker has released the
+// manager, including pruning. Snapshot metadata becomes visible earlier.
+type snapshotTestLogger struct {
+	log.Logger
+	keepRecent uint32
+	done       chan struct{}
+}
+
+func (l snapshotTestLogger) Info(msg string, keyvals ...interface{}) {
+	l.Logger.Info(msg, keyvals...)
+	if l.keepRecent == 0 && msg == "completed state snapshot" {
+		l.done <- struct{}{}
+	}
+}
+
+func (l snapshotTestLogger) Debug(msg string, keyvals ...interface{}) {
+	l.Logger.Debug(msg, keyvals...)
+	if l.keepRecent > 0 && msg == "pruned state snapshots" {
+		l.done <- struct{}{}
+	}
+}
+
 func NewBaseAppSuite(t *testing.T, opts ...func(*baseapp.BaseApp)) *BaseAppSuite {
+	return newBaseAppSuite(t, defaultLogger(), opts...)
+}
+
+func newBaseAppSuite(t *testing.T, logger log.Logger, opts ...func(*baseapp.BaseApp)) *BaseAppSuite {
 	cdc := codec.NewProtoCodec(codectypes.NewInterfaceRegistry())
 	baseapptestutil.RegisterInterfaces(cdc.InterfaceRegistry())
 
 	txConfig := authtx.NewTxConfig(cdc, authtx.DefaultSignModes)
-	logger := defaultLogger()
 	db := dbm.NewMemDB()
 
 	app := baseapp.NewBaseApp(t.Name(), logger, db, txConfig.TxDecoder(), opts...)
@@ -83,12 +108,12 @@ func NewBaseAppSuite(t *testing.T, opts ...func(*baseapp.BaseApp)) *BaseAppSuite
 }
 
 func NewBaseAppSuiteWithSnapshots(t *testing.T, cfg SnapshotsConfig, opts ...func(*baseapp.BaseApp)) *BaseAppSuite {
-	snapshotTimeout := 1 * time.Minute
+	logger := snapshotTestLogger{Logger: defaultLogger(), keepRecent: cfg.snapshotKeepRecent, done: make(chan struct{}, 1)}
 	snapshotStore, err := snapshots.NewStore(dbm.NewMemDB(), testutil.GetTempDir(t))
 	require.NoError(t, err)
 
-	suite := NewBaseAppSuite(
-		t,
+	suite := newBaseAppSuite(
+		t, logger,
 		append(
 			opts,
 			baseapp.SetSnapshot(snapshotStore, snapshottypes.NewSnapshotOptions(cfg.snapshotInterval, cfg.snapshotKeepRecent)),
@@ -137,19 +162,11 @@ func NewBaseAppSuiteWithSnapshots(t *testing.T, cfg SnapshotsConfig, opts ...fun
 
 		// wait for snapshot to be taken, since it happens asynchronously
 		if cfg.snapshotInterval > 0 && uint64(height)%cfg.snapshotInterval == 0 {
-			// The snapshot is visible before pruning finishes. Wait for both so the
-			// next test height cannot race the previous snapshot's prune operation.
-			require.Eventually(t, func() bool {
-				items, err := snapshotStore.List()
-				if err != nil {
-					t.Errorf("list snapshots: %v", err)
-					return false
-				}
-				if len(items) == 0 || items[0].Height != uint64(height) {
-					return false
-				}
-				return cfg.snapshotKeepRecent == 0 || uint32(len(items)) <= cfg.snapshotKeepRecent
-			}, snapshotTimeout, 100*time.Millisecond, "snapshot at height %d", height)
+			select {
+			case <-logger.done:
+			case <-time.After(time.Minute):
+				t.Fatalf("timed out waiting for snapshot at height %d", height)
+			}
 		}
 	}
 

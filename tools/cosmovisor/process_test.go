@@ -5,6 +5,8 @@ package cosmovisor_test
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -108,6 +110,14 @@ func (s *processTestSuite) TestLaunchProcessWithDownloads() {
 	// chain2-zip_bin -> ref_to_chain3-zip_dir.json = (json for the next download instructions) -> chain3-zip_dir
 	// chain3-zip_dir - doesn't upgrade
 	require := s.Require()
+	mux := http.NewServeMux()
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	mux.Handle("/", http.FileServer(http.Dir("testdata/repo")))
+	mux.HandleFunc("/ref_to_chain3-zip_dir.json", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"binaries":{"linux/amd64":"%s/chain3-zip_dir/autod.zip?checksum=sha256:8951f52a0aea8617de0ae459a20daf704c29d259c425e60d520e363df0f166b4"}}`, server.URL)
+	})
+	s.T().Setenv("COSMOVISOR_TEST_REPO", server.URL)
 	home := copyTestData(s.T(), "download")
 	cfg := &cosmovisor.Config{Home: home, Name: "autod", AllowDownloadBinaries: true, PollInterval: 100, UnsafeSkipBackup: true}
 	logger := cosmovisor.NewLogger()
