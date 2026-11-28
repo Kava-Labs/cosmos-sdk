@@ -401,7 +401,7 @@ func TestABCI_LoadSnapshotChunk(t *testing.T) {
 		blocks:             2,
 		blockTxs:           5,
 		snapshotInterval:   2,
-		snapshotKeepRecent: snapshottypes.CurrentFormat,
+		snapshotKeepRecent: 3,
 		pruningOpts:        pruningtypes.NewPruningOptions(pruningtypes.PruningNothing),
 	}
 	suite := NewBaseAppSuiteWithSnapshots(t, ssCfg)
