@@ -168,8 +168,8 @@ func (p *BufferedPipe) Start() {
 	p.buffer = make(chan []byte)
 	go func() {
 		var b bytes.Buffer
-		if _, p.Error = io.Copy(&b, p.BufferReader); p.Error != nil {
-			b.WriteString("buffer error: " + p.Error.Error())
+		if _, err := io.Copy(&b, p.BufferReader); err != nil {
+			b.WriteString("buffer error: " + err.Error())
 		}
 		p.buffer <- b.Bytes()
 	}()
