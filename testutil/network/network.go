@@ -584,13 +584,16 @@ func New(l Logger, baseDir string, cfg Config) (*Network, error) {
 	l.Log("starting test network...")
 	for idx, v := range network.Validators {
 		if err := startInProcess(cfg, v); err != nil {
+			network.Cleanup()
 			return nil, err
 		}
 		l.Log("started validator", idx)
 	}
 
-	height, err := network.LatestHeight()
+	// Allow peers to connect and reach the first commit on slower test runners.
+	height, err := network.WaitForHeightWithTimeout(1, 30*time.Second)
 	if err != nil {
+		network.Cleanup()
 		return nil, err
 	}
 
