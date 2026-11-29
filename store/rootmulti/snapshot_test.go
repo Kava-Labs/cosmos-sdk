@@ -159,6 +159,7 @@ func TestMultistoreSnapshot_Checksum(t *testing.T) {
 // The production SDK v0.47.15-iavl-v1-kava.1, built with Go 1.22.8, emitted
 // this format-3 chunk from newMultiStoreWithMixedMountsAndBasicData at height 3.
 func TestRestoreGo122Format3Snapshot(t *testing.T) {
+	require.EqualValues(t, 3, snapshottypes.CurrentFormat)
 	chunk, err := hex.DecodeString("78da4ccb310a4231108461661779be2da79a3257504f60729224a808d69e5f5883" +
 		"d8fd0cf3edb1c5e1d9dfaf53f018e80484cc41982c73122edbb905a6ac206bc88a" +
 		"fdf8398f57e2b67825eecb5479f98e8d78c8736cf23f7ef9040000ffffb4640e4f")
