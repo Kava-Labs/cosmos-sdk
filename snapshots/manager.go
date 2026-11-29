@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"sort"
 	"sync"
@@ -273,8 +274,16 @@ func (m *Manager) Restore(snapshot types.Snapshot) error {
 	m.mtx.Lock()
 	defer m.mtx.Unlock()
 
-	if err := ValidRestoreHeight(snapshot.Format, snapshot.Height); err != nil {
-		return err
+	// check multistore supported format preemptive
+	if snapshot.Format != types.CurrentFormat {
+		return sdkerrors.Wrapf(types.ErrUnknownFormat, "snapshot format %v", snapshot.Format)
+	}
+	if snapshot.Height == 0 {
+		return sdkerrors.Wrap(sdkerrors.ErrLogic, "cannot restore snapshot at height 0")
+	}
+	if snapshot.Height > uint64(math.MaxInt64) {
+		return sdkerrors.Wrapf(types.ErrInvalidMetadata,
+			"snapshot height %v cannot exceed %v", snapshot.Height, int64(math.MaxInt64))
 	}
 
 	err := m.beginLocked(opRestore)
