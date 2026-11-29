@@ -232,7 +232,7 @@ replace (
 	github.com/gin-gonic/gin => github.com/gin-gonic/gin v1.9.0
 )
 
-replace github.com/cometbft/cometbft => github.com/kava-labs/cometbft v0.37.19-0.20261129184806-fefef6ea6730
+replace github.com/cometbft/cometbft => github.com/kava-labs/cometbft v0.37.19-0.20261129212213-b251b16811f3
 
 replace github.com/dgrijalva/jwt-go => github.com/golang-jwt/jwt/v4 v4.4.2
 
