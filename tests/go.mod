@@ -194,13 +194,13 @@ replace (
 	github.com/99designs/keyring => github.com/cosmos/keyring v1.2.0
 	// We always want to test against the latest version of the SDK.
 	github.com/cosmos/cosmos-sdk => ../.
-	github.com/cosmos/iavl => github.com/kava-labs/iavl v1.2.9-kava.1
+	github.com/cosmos/iavl => github.com/kava-labs/iavl v1.1.3-0.20261128222702-50291d68ddd5
 	// Fix upstream GHSA-h395-qcrw-5vmq and GHSA-3vp4-m3rf-835h vulnerabilities.
 	// TODO Remove it: https://github.com/cosmos/cosmos-sdk/issues/10409
 	github.com/gin-gonic/gin => github.com/gin-gonic/gin v1.9.0
 )
 
-replace github.com/cometbft/cometbft => github.com/kava-labs/cometbft v0.37.18-kava.1
+replace github.com/cometbft/cometbft => github.com/kava-labs/cometbft v0.37.19-0.20261129180949-62fdc1c466d3
 
 replace github.com/dgrijalva/jwt-go => github.com/golang-jwt/jwt/v4 v4.4.2
 
