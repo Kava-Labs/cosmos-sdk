@@ -1,9 +1,12 @@
 package simapp_test
 
 import (
+	"net"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
 	"cosmossdk.io/simapp"
@@ -39,4 +42,21 @@ func (s *IntegrationTestSuite) TestNetwork_Liveness() {
 
 func TestIntegrationTestSuite(t *testing.T) {
 	suite.Run(t, new(IntegrationTestSuite))
+}
+
+func TestNetworkAfterFailedStartup(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer listener.Close()
+
+	cfg := network.DefaultConfig(simapp.NewTestNetworkFixture)
+	cfg.NumValidators = 1
+	cfg.GRPCAddress = listener.Addr().String()
+	_, err = network.New(t, t.TempDir(), cfg)
+	require.ErrorIs(t, err, syscall.EADDRINUSE)
+
+	cfg.GRPCAddress = ""
+	next, err := network.New(t, t.TempDir(), cfg)
+	require.NoError(t, err)
+	next.Cleanup()
 }
