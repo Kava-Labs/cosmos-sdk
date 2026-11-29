@@ -231,7 +231,7 @@ replace (
 	github.com/syndtr/goleveldb => github.com/informalsystems/goleveldb v0.0.0-20240822155617-8112573615f8
 )
 
-replace github.com/cometbft/cometbft => github.com/kava-labs/cometbft v0.37.19-0.20261129184806-fefef6ea6730
+replace github.com/cometbft/cometbft => github.com/kava-labs/cometbft v0.37.19-0.20261129212213-b251b16811f3
 
 replace github.com/dgrijalva/jwt-go => github.com/golang-jwt/jwt/v4 v4.4.2
 
