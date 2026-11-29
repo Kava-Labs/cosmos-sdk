@@ -59,42 +59,51 @@ func (s *WithdrawAllTestSuite) TestNewWithdrawAllRewardsGenerateOnly() {
 	require.NoError(err)
 
 	newAddr := sdk.AccAddress(pubkey.Address())
-	_, err = clitestutil.MsgSendExec(
+	// Each signer needs its previous transaction committed before signing again.
+	requireCommitted := func(out testutil.BufferWriter, err error) {
+		s.T().Helper()
+		require.NoError(err)
+		var response sdk.TxResponse
+		require.NoError(clientCtx.Codec.UnmarshalJSON(out.Bytes(), &response))
+		require.Zero(response.Code, response.RawLog)
+		committed, err := clitestutil.GetTxResponse(s.network, clientCtx, response.TxHash)
+		require.NoError(err)
+		require.Zero(committed.Code, committed.RawLog)
+	}
+	requireCommitted(clitestutil.MsgSendExec(
 		val.ClientCtx,
 		val.Address,
 		newAddr,
 		sdk.NewCoins(sdk.NewCoin(s.cfg.BondDenom, sdk.NewInt(2000))), fmt.Sprintf("--%s=true", flags.FlagSkipConfirmation),
 		fmt.Sprintf("--%s=%s", flags.FlagBroadcastMode, flags.BroadcastSync),
 		fmt.Sprintf("--%s=%s", flags.FlagFees, sdk.NewCoins(sdk.NewCoin(s.cfg.BondDenom, sdk.NewInt(10))).String()),
-	)
-	require.NoError(err)
-	require.NoError(s.network.WaitForNextBlock())
+		fmt.Sprintf("--%s=json", flags.FlagOutput),
+	))
 
 	// delegate 500 tokens to validator1
 	args := []string{
 		val.ValAddress.String(),
 		sdk.NewCoin(s.cfg.BondDenom, sdk.NewInt(500)).String(),
 		fmt.Sprintf("--%s=%s", flags.FlagFrom, newAddr.String()),
+		fmt.Sprintf("--%s=json", flags.FlagOutput),
 		fmt.Sprintf("--%s=true", flags.FlagSkipConfirmation),
 		fmt.Sprintf("--%s=%s", flags.FlagBroadcastMode, flags.BroadcastSync),
 		fmt.Sprintf("--%s=%s", flags.FlagFees, sdk.NewCoins(sdk.NewCoin(s.cfg.BondDenom, sdk.NewInt(10))).String()),
 	}
 	cmd := stakingcli.NewDelegateCmd()
-	_, err = clitestutil.ExecTestCLICmd(clientCtx, cmd, args)
-	require.NoError(err)
-	require.NoError(s.network.WaitForNextBlock())
+	requireCommitted(clitestutil.ExecTestCLICmd(clientCtx, cmd, args))
 
 	// delegate 500 tokens to validator2
 	args = []string{
 		val1.ValAddress.String(),
 		sdk.NewCoin(s.cfg.BondDenom, sdk.NewInt(500)).String(),
 		fmt.Sprintf("--%s=%s", flags.FlagFrom, newAddr.String()),
+		fmt.Sprintf("--%s=json", flags.FlagOutput),
 		fmt.Sprintf("--%s=true", flags.FlagSkipConfirmation),
 		fmt.Sprintf("--%s=%s", flags.FlagBroadcastMode, flags.BroadcastSync),
 		fmt.Sprintf("--%s=%s", flags.FlagFees, sdk.NewCoins(sdk.NewCoin(s.cfg.BondDenom, sdk.NewInt(10))).String()),
 	}
-	_, err = clitestutil.ExecTestCLICmd(clientCtx, cmd, args)
-	require.NoError(err)
+	requireCommitted(clitestutil.ExecTestCLICmd(clientCtx, cmd, args))
 
 	var out testutil.BufferWriter
 	err = s.network.RetryForBlocks(func() error {
