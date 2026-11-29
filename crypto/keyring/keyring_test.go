@@ -24,6 +24,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/crypto/types"
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 )
 
 const (
@@ -328,6 +329,21 @@ func TestExportImportPubKeyKeyRing(t *testing.T) {
 	require.NoError(t, err)
 	err = kb.Delete("john")
 	require.NoError(t, err)
+
+	// Importing a backup with a damaged checksum must leave the keyring empty.
+	body, trailer, ok := strings.Cut(armor, "\n=")
+	require.True(t, ok)
+	checksum, footer, ok := strings.Cut(trailer, "\n")
+	require.True(t, ok)
+	require.Len(t, checksum, 4)
+	replacement := "A"
+	if checksum[0] == 'A' {
+		replacement = "B"
+	}
+	err = kb.ImportPubKey("damaged", body+"\n="+replacement+checksum[1:]+"\n"+footer)
+	require.ErrorContains(t, err, "armor invalid")
+	_, err = kb.Key("damaged")
+	require.ErrorIs(t, err, sdkerrors.ErrKeyNotFound)
 
 	// Import it under a different name
 	err = kb.ImportPubKey("john-pubkey-only", armor)
