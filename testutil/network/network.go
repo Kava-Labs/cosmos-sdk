@@ -300,6 +300,12 @@ func New(l Logger, baseDir string, cfg Config) (*Network, error) {
 	// only one caller/test can create and use a network at a time
 	l.Log("acquiring test network lock")
 	lock.Lock()
+	preparing := true
+	defer func() {
+		if preparing {
+			lock.Unlock()
+		}
+	}()
 
 	network := &Network{
 		Logger:     l,
@@ -581,6 +587,8 @@ func New(l Logger, baseDir string, cfg Config) (*Network, error) {
 		return nil, err
 	}
 
+	// Cleanup takes ownership of the lock once all validators are prepared.
+	preparing = false
 	l.Log("starting test network...")
 	for idx, v := range network.Validators {
 		if err := startInProcess(cfg, v); err != nil {
