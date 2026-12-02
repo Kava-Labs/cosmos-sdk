@@ -318,6 +318,12 @@ func startStandAlone(ctx *Context, clientCtx client.Context, appCreator types.Ap
 func startInProcess(ctx *Context, clientCtx client.Context, appCreator types.AppCreator) error {
 	cfg := ctx.Config
 	home := cfg.RootDir
+	gRPCOnly := ctx.Viper.GetBool(flagGRPCOnly)
+	if !gRPCOnly {
+		if err := cfg.Mempool.ValidateBasic(); err != nil {
+			return fmt.Errorf("invalid CometBFT mempool configuration: %w", err)
+		}
+	}
 
 	db, err := openDB(home, GetAppDBBackend(ctx.Viper))
 	if err != nil {
@@ -358,10 +364,7 @@ func startInProcess(ctx *Context, clientCtx client.Context, appCreator types.App
 	}
 	genDocProvider := node.DefaultGenesisDocProviderFunc(cfg)
 
-	var (
-		tmNode   *node.Node
-		gRPCOnly = ctx.Viper.GetBool(flagGRPCOnly)
-	)
+	var tmNode *node.Node
 
 	if gRPCOnly {
 		ctx.Logger.Info("starting node in gRPC only mode; Tendermint is disabled")
