@@ -48,6 +48,7 @@ func (s *E2ETestSuite) SetupSuite() {
 	var err error
 	s.network, err = network.New(s.T(), s.T().TempDir(), s.cfg)
 	s.Require().NoError(err)
+	s.T().Cleanup(s.network.Cleanup)
 
 	unbond, err := sdk.ParseCoinNormalized("10stake")
 	s.Require().NoError(err)
@@ -55,42 +56,30 @@ func (s *E2ETestSuite) SetupSuite() {
 	val := s.network.Validators[0]
 	val2 := s.network.Validators[1]
 
-	// redelegate
-	out, err := MsgRedelegateExec(
+	// Each transaction uses the account sequence committed by the previous one.
+	requireCommitted := func(out testutil.BufferWriter, err error) {
+		s.T().Helper()
+		s.Require().NoError(err)
+		var response sdk.TxResponse
+		s.Require().NoError(val.ClientCtx.Codec.UnmarshalJSON(out.Bytes(), &response))
+		s.Require().Zero(response.Code, response.RawLog)
+		s.Require().NoError(clitestutil.CheckTxCode(s.network, val.ClientCtx, response.TxHash, 0))
+	}
+
+	requireCommitted(MsgRedelegateExec(
 		val.ClientCtx,
 		val.Address,
 		val.ValAddress,
 		val2.ValAddress,
 		unbond,
 		fmt.Sprintf("--%s=%d", flags.FlagGas, 300000),
-	)
-	s.Require().NoError(err)
-	var txRes sdk.TxResponse
-	s.Require().NoError(val.ClientCtx.Codec.UnmarshalJSON(out.Bytes(), &txRes))
-	s.Require().Equal(uint32(0), txRes.Code)
-	s.Require().NoError(s.network.WaitForNextBlock())
+	))
 
 	unbondingAmount := sdk.NewCoin(sdk.DefaultBondDenom, sdk.NewInt(5))
 
-	// unbonding the amount
-	out, err = MsgUnbondExec(val.ClientCtx, val.Address, val.ValAddress, unbondingAmount)
-	s.Require().NoError(err)
-	s.Require().NoError(val.ClientCtx.Codec.UnmarshalJSON(out.Bytes(), &txRes))
-	s.Require().Equal(uint32(0), txRes.Code)
-	s.Require().NoError(s.network.WaitForNextBlock())
-
-	// unbonding the amount
-	out, err = MsgUnbondExec(val.ClientCtx, val.Address, val.ValAddress, unbondingAmount)
-	s.Require().NoError(err)
-	s.Require().NoError(err)
-	s.Require().NoError(val.ClientCtx.Codec.UnmarshalJSON(out.Bytes(), &txRes))
-	s.Require().Equal(uint32(0), txRes.Code)
-	s.Require().NoError(s.network.WaitForNextBlock())
-}
-
-func (s *E2ETestSuite) TearDownSuite() {
-	s.T().Log("tearing down e2e test suite")
-	s.network.Cleanup()
+	for range 2 {
+		requireCommitted(MsgUnbondExec(val.ClientCtx, val.Address, val.ValAddress, unbondingAmount))
+	}
 }
 
 func (s *E2ETestSuite) TestNewCreateValidatorCmd() {
