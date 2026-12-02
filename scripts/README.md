@@ -25,3 +25,9 @@ export GENTXS_DIR=~/go/src/github.com/cosmos/mainnet/$CHAIN_ID/gentxs
 Though this script is handy for verifying the gentxs locally, it is advised to use Github Action to validate gentxs.
 An example can be found here:
 https://github.com/regen-network/mainnet/blob/0bcd387671b9574e893289e39c08a1643cac7d62/.github/workflows/validate-gentx.yml
+
+## SDK lint inventory
+
+Run `make lint` from the SDK root. The Go 1.27.4 inventory in `lint-baseline.tsv` was reviewed against vanilla v0.47.17 and the deployed v0.47.15-iavl-v1-kava.1 fork. It records the rule, message and source for each occurrence in a file. CI publishes the full JSON report and checks additions and removals. Package-loading and type errors fail the job.
+
+After fixing a finding, run `python3 scripts/check-lint.py --inventory build/lint-report.json` and review the differences before updating the inventory. Keep any change that accepts additional findings in a separately reviewed diff.

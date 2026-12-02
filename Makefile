@@ -347,24 +347,25 @@ benchmark:
 ###                                Linting                                  ###
 ###############################################################################
 
-golangci_lint_cmd=golangci-lint
-golangci_version=v1.50.1
+golangci_version := v2.15.0
+golangci_lint_cmd ?= $(BUILDDIR)/tools/$(golangci_version)/golangci-lint
+lint_report := $(BUILDDIR)/lint-report.json
 
-lint:
-	@echo "--> Running linter"
-	@go install github.com/golangci/golangci-lint/cmd/golangci-lint@$(golangci_version)
-	@$(golangci_lint_cmd) run --timeout=10m
+$(golangci_lint_cmd):
+	@mkdir -p "$(@D)"
+	GOBIN="$(@D)" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(golangci_version)
 
-lint-fix:
-	@echo "--> Running linter"
-	@go install github.com/golangci/golangci-lint/cmd/golangci-lint@$(golangci_version)
-	@$(golangci_lint_cmd) run --fix --out-format=tab --issues-exit-code=0
+lint: $(golangci_lint_cmd) | $(BUILDDIR)/
+	$(golangci_lint_cmd) run --timeout=10m --modules-download-mode=readonly --issues-exit-code=0 --output.json.path="$(lint_report)" --output.text.path=/dev/null
+	python3 scripts/check-lint.py "$(lint_report)"
+
+lint-fix: $(golangci_lint_cmd)
+	$(golangci_lint_cmd) run --fix --issues-exit-code=0
 
 .PHONY: lint lint-fix
 
-format:
+format: $(golangci_lint_cmd)
 	@go install mvdan.cc/gofumpt@latest
-	@go install github.com/golangci/golangci-lint/cmd/golangci-lint@$(golangci_version)
 	find . -name '*.go' -type f -not -path "./vendor*" -not -path "*.git*" -not -path "./client/docs/statik/statik.go" -not -path "./tests/mocks/*" -not -name "*.pb.go" -not -name "*.pb.gw.go" -not -name "*.pulsar.go" -not -path "./crypto/keys/secp256k1/*" | xargs gofumpt -w -l
 	$(golangci_lint_cmd) run --fix
 .PHONY: format
