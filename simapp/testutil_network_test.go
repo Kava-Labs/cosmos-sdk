@@ -2,6 +2,7 @@ package simapp_test
 
 import (
 	"net"
+	"net/url"
 	"syscall"
 	"testing"
 	"time"
@@ -51,6 +52,12 @@ func TestNetworkAfterFailedStartup(t *testing.T) {
 
 	cfg := network.DefaultConfig(simapp.NewTestNetworkFixture)
 	cfg.NumValidators = 1
+	cfg.APIAddress = "http://%"
+	_, err = network.New(t, t.TempDir(), cfg)
+	var urlErr *url.Error
+	require.ErrorAs(t, err, &urlErr)
+
+	cfg.APIAddress = ""
 	cfg.GRPCAddress = listener.Addr().String()
 	_, err = network.New(t, t.TempDir(), cfg)
 	require.ErrorIs(t, err, syscall.EADDRINUSE)
