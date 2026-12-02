@@ -146,6 +146,28 @@ func TestInterceptConfigsPreRunHandlerReadsConfigToml(t *testing.T) {
 	}
 }
 
+func TestStartRejectsInvalidMempoolGossipLimits(t *testing.T) {
+	for _, field := range []string{
+		"experimental_max_gossip_connections_to_persistent_peers",
+		"experimental_max_gossip_connections_to_non_persistent_peers",
+	} {
+		t.Run(field, func(t *testing.T) {
+			home := t.TempDir()
+			configDir := filepath.Join(home, "config")
+			require.NoError(t, os.Mkdir(configDir, 0700))
+			require.NoError(t, os.WriteFile(filepath.Join(configDir, "config.toml"), []byte("[mempool]\n"+field+" = -1\n"), 0600))
+
+			cmd := server.StartCmd(nil, home)
+			cmd.SetArgs([]string{"--home", home})
+			cmd.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
+				return server.InterceptConfigsPreRunHandler(cmd, "", nil, tmcfg.DefaultConfig())
+			}
+			ctx := context.WithValue(context.Background(), server.ServerContextKey, server.NewDefaultContext())
+			require.ErrorContains(t, cmd.ExecuteContext(ctx), field+" can't be negative")
+		})
+	}
+}
+
 func TestInterceptConfigsPreRunHandlerReadsAppToml(t *testing.T) {
 	const testHaltTime = 1337
 	tempDir := t.TempDir()
