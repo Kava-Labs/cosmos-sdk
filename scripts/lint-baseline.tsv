@@ -78,7 +78,6 @@
 "crypto/codec/tm.go"	"staticcheck"	"SA1019: github.com/cosmos/cosmos-sdk/types/errors.Wrapf is deprecated: functionality of this package has been moved to it's own module:"	"return nil, sdkerrors.Wrapf(sdkerrors.ErrInvalidType, \"cannot convert %v from Tendermint public key\", protoPk)"
 "crypto/codec/tm.go"	"staticcheck"	"SA1019: github.com/cosmos/cosmos-sdk/types/errors.Wrapf is deprecated: functionality of this package has been moved to it's own module:"	"return tmprotocrypto.PublicKey{}, sdkerrors.Wrapf(sdkerrors.ErrInvalidType, \"cannot convert %v to Tendermint public key\", pk)"
 "crypto/hd/hdpath.go"	"staticcheck"	"QF1001: could apply De Morgan's law"	"if !(change == 0 || change == 1) {"
-"crypto/keyring/keyring.go"	"gosec"	"G306: Expect WriteFile permissions to be 0600 or less"	"if err := os.WriteFile(dir+\"/keyhash\", passwordHash, 0o555); err != nil {"
 "crypto/keyring/keyring.go"	"nakedret"	"naked return in func `SignWithLedger` with 31 lines of code"	"return"
 "crypto/keyring/keyring.go"	"staticcheck"	"SA1019: github.com/cosmos/cosmos-sdk/types/errors.Wrap is deprecated: functionality of this package has been moved to it's own module:"	"return nil, sdkerrors.Wrap(sdkerrors.ErrKeyNotFound, key)"
 "crypto/keyring/keyring.go"	"staticcheck"	"SA1019: github.com/cosmos/cosmos-sdk/types/errors.Wrap is deprecated: functionality of this package has been moved to it's own module:"	"return sdkerrors.Wrap(sdkerrors.ErrKeyNotFound, msg)"
