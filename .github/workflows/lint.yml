@@ -4,23 +4,27 @@ on:
     branches:
       - main
       - release/**
+      - kava-v0.47.17-iavl-v1-release-x
   pull_request:
 permissions:
   contents: read
-  # Optional: allow read access to pull request. Use with `only-new-issues` option.
-  # pull-requests: read
 jobs:
   golangci:
     name: golangci-lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: "go.mod"
-          check-latest: true
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v6
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v9
         with:
-          # Optional: version of golangci-lint to use in form of v1.2 or v1.2.3 or `latest` to use the latest version
-          version: v1.50.1
+          version: v2.15.0
+          args: --timeout=10m --modules-download-mode=readonly --issues-exit-code=0 --output.json.path=lint-report.json
+      - run: python3 scripts/check-lint.py lint-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sdk-lint-report
+          path: lint-report.json
+          if-no-files-found: error
