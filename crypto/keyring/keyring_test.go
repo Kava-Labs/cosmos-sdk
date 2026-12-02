@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -60,6 +61,13 @@ func TestNewKeyring(t *testing.T) {
 	k, _, err := kr.NewMnemonic("foo", English, sdk.FullFundraiserPath, DefaultBIP39Passphrase, hd.Secp256k1)
 	require.NoError(t, err)
 	require.Equal(t, "foo", k.Name)
+
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(filepath.Join(dir, keyringFileDirName, "keyhash"))
+		require.NoError(t, err)
+		// The process umask may further restrict the requested owner-only mode.
+		require.Zero(t, info.Mode().Perm()&^os.FileMode(0o600))
+	}
 }
 
 func TestKeyManagementKeyRing(t *testing.T) {
