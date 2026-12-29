@@ -25,6 +25,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	"github.com/cosmos/cosmos-sdk/types/mempool"
+	authante "github.com/cosmos/cosmos-sdk/x/auth/ante"
 	"github.com/cosmos/cosmos-sdk/x/auth/signing"
 )
 
@@ -643,6 +644,52 @@ func TestABCI_CheckTx(t *testing.T) {
 	checkStateStore = getCheckStateCtx(suite.baseApp).KVStore(capKey1)
 	storedBytes := checkStateStore.Get(counterKey)
 	require.Nil(t, storedBytes)
+}
+
+func TestABCI_CheckTx_TimeoutHeightInitialBlock(t *testing.T) {
+	for _, initialHeight := range []int64{0, 1, 3} {
+		t.Run(fmt.Sprintf("initial height %d", initialHeight), func(t *testing.T) {
+			suite := NewBaseAppSuite(t, func(app *baseapp.BaseApp) {
+				app.SetAnteHandler(sdk.ChainAnteDecorators(
+					authante.NewSetUpContextDecorator(),
+					authante.NewTxTimeoutHeightDecorator(),
+				))
+			})
+			app := suite.baseApp
+			baseapptestutil.RegisterCounterServer(app.MsgServiceRouter(), NoopCounterServerImpl{})
+			app.InitChain(abci.RequestInitChain{
+				InitialHeight:   initialHeight,
+				ConsensusParams: &tmproto.ConsensusParams{},
+			})
+
+			height := max(initialHeight, 1)
+			builder := suite.txConfig.NewTxBuilder()
+			require.NoError(t, builder.SetMsgs(&baseapptestutil.MsgCounter{}))
+			builder.SetGasLimit(100_000)
+			builder.SetTimeoutHeight(uint64(height))
+			tx, err := suite.txConfig.TxEncoder()(builder.GetTx())
+			require.NoError(t, err)
+
+			// The first block can still include a transaction expiring at its height.
+			check := app.CheckTx(abci.RequestCheckTx{Tx: tx})
+			require.True(t, check.IsOK(), check.Log)
+			_, _, err = app.Simulate(tx)
+			require.NoError(t, err)
+			app.BeginBlock(abci.RequestBeginBlock{Header: tmproto.Header{Height: height}})
+			deliver := app.DeliverTx(abci.RequestDeliverTx{Tx: tx})
+			require.True(t, deliver.IsOK(), deliver.Log)
+			app.EndBlock(abci.RequestEndBlock{Height: height})
+			app.Commit()
+
+			// The same timeout is now too late for the next block.
+			for _, typ := range []abci.CheckTxType{abci.CheckTxType_New, abci.CheckTxType_Recheck} {
+				res := app.CheckTx(abci.RequestCheckTx{Tx: tx, Type: typ})
+				require.Equal(t, sdkerrors.ErrTxTimeoutHeight.ABCICode(), res.Code, typ.String())
+			}
+			_, _, err = app.Simulate(tx)
+			require.ErrorIs(t, err, sdkerrors.ErrTxTimeoutHeight)
+		})
+	}
 }
 
 func TestABCI_DeliverTx(t *testing.T) {
