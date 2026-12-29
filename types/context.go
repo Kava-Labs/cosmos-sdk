@@ -35,6 +35,7 @@ type Context struct {
 	blockGasMeter        GasMeter
 	checkTx              bool
 	recheckTx            bool // if recheckTx == true, then checkTx must also be true
+	initialBlock         bool // whether CheckTx is running before the first block has committed
 	minGasPrice          DecCoins
 	consParams           *tmproto.ConsensusParams
 	eventManager         *EventManager
@@ -59,6 +60,7 @@ func (c Context) GasMeter() GasMeter                         { return c.gasMeter
 func (c Context) BlockGasMeter() GasMeter                    { return c.blockGasMeter }
 func (c Context) IsCheckTx() bool                            { return c.checkTx }
 func (c Context) IsReCheckTx() bool                          { return c.recheckTx }
+func (c Context) IsInitialBlock() bool                       { return c.initialBlock }
 func (c Context) MinGasPrices() DecCoins                     { return c.minGasPrice }
 func (c Context) EventManager() *EventManager                { return c.eventManager }
 func (c Context) Priority() int64                            { return c.priority }
@@ -228,6 +230,12 @@ func (c Context) WithIsReCheckTx(isRecheckTx bool) Context {
 		c.checkTx = true
 	}
 	c.recheckTx = isRecheckTx
+	return c
+}
+
+// WithIsInitialBlock returns a Context identifying CheckTx before the first block commits.
+func (c Context) WithIsInitialBlock(initialBlock bool) Context {
+	c.initialBlock = initialBlock
 	return c
 }
 
