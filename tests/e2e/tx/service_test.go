@@ -744,6 +744,31 @@ func (s E2ETestSuite) TestGetBlockWithTxs_GRPC() {
 	}
 }
 
+func (s *E2ETestSuite) TestGetBlockWithTxs_LimitCappedToBlockTxCount() {
+	const limit = 1_000
+	grpcRes, err := s.queryClient.GetBlockWithTxs(context.Background(), &tx.GetBlockWithTxsRequest{
+		Height:     s.txHeight,
+		Pagination: &query.PageRequest{Limit: limit},
+	})
+	s.Require().NoError(err)
+	// The two transactions sent during setup can land in different blocks.
+	count := len(grpcRes.Block.Data.Txs)
+	s.Require().Positive(count)
+	s.Require().Less(count, limit)
+	s.Require().Len(grpcRes.Txs, count)
+	s.Require().Equal(uint64(count), grpcRes.Pagination.Total)
+
+	val := s.network.Validators[0]
+	url := fmt.Sprintf("%s/cosmos/tx/v1beta1/txs/block/%d?pagination.limit=%d", val.APIAddress, s.txHeight, limit)
+	bz, err := testutil.GetRequest(url)
+	s.Require().NoError(err)
+	var gatewayRes tx.GetBlockWithTxsResponse
+	s.Require().NoError(val.ClientCtx.Codec.UnmarshalJSON(bz, &gatewayRes))
+	s.Require().Equal(s.txHeight, gatewayRes.Block.Header.Height)
+	s.Require().Len(gatewayRes.Txs, count)
+	s.Require().Equal(uint64(count), gatewayRes.Pagination.Total)
+}
+
 func (s E2ETestSuite) TestGetBlockWithTxs_GRPCGateway() {
 	val := s.network.Validators[0]
 	testCases := []struct {
