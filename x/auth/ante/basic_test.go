@@ -1,6 +1,7 @@
 package ante_test
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -196,15 +197,21 @@ func TestTxHeightTimeoutDecorator(t *testing.T) {
 		checkTx      bool
 		initialBlock bool
 	}{
-		{"no timeout", 0, 10, nil, true, false},
+		{"no timeout at delivery", 0, 10, nil, false, false},
+		{"no timeout at check", 0, 10, nil, true, false},
 		{"no timeout at height zero", 0, 0, nil, true, false},
-		{"future height", 15, 10, nil, true, false},
+		{"future height at delivery", 15, 10, nil, false, false},
+		{"future height at check", 15, 10, nil, true, false},
 		{"delivery at timeout height", 10, 10, nil, false, false},
 		{"check at timeout height", 10, 10, sdkerrors.ErrTxTimeoutHeight, true, false},
 		{"check before first commit", 10, 10, nil, true, true},
 		{"expired before first block", 9, 10, sdkerrors.ErrTxTimeoutHeight, true, true},
 		{"expired at delivery", 9, 10, sdkerrors.ErrTxTimeoutHeight, false, false},
 		{"expired at check", 9, 10, sdkerrors.ErrTxTimeoutHeight, true, false},
+		{"check at maximum block height", math.MaxInt64, math.MaxInt64, sdkerrors.ErrTxTimeoutHeight, true, false},
+		{"delivery at maximum block height", math.MaxInt64, math.MaxInt64, nil, false, false},
+		{"timeout above maximum block height", math.MaxInt64 + 1, math.MaxInt64, nil, true, false},
+		{"maximum timeout", math.MaxUint64, math.MaxInt64, nil, true, false},
 	}
 
 	for _, tc := range testCases {
