@@ -37,6 +37,18 @@ Ref: https://keepachangelog.com/en/1.0.0/
 
 ## [Unreleased]
 
+### State Machine Breaking
+
+* (x/crisis) The Kava fork retires public `MsgVerifyInvariant` transactions at a coordinated upgrade. Historical decoding, operator checks and governance parameter updates remain available.
+
+### CLI Breaking
+
+* (x/crisis) Remove `tx crisis invariant-broken`.
+
+### API Breaking
+
+* (x/crisis) Remove the [crisis CLI package](x/crisis/README.md#public-verification-retired-in-the-kava-fork) and its `NewTxCmd` and `NewMsgVerifyInvariantTxCmd` constructors.
+
 ## [v0.47.17](https://github.com/cosmos/cosmos-sdk/releases/tag/v0.47.17) - 2025-02-12
 
 ### Bug Fixes

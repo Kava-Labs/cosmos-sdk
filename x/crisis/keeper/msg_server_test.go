@@ -8,6 +8,7 @@ import (
 
 	"github.com/cosmos/cosmos-sdk/testutil"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	moduletestutil "github.com/cosmos/cosmos-sdk/types/module/testutil"
 	"github.com/cosmos/cosmos-sdk/x/crisis"
 	"github.com/cosmos/cosmos-sdk/x/crisis/keeper"
@@ -18,9 +19,8 @@ import (
 type KeeperTestSuite struct {
 	suite.Suite
 
-	ctx        sdk.Context
-	authKeeper *crisistestutil.MockSupplyKeeper
-	keeper     *keeper.Keeper
+	ctx    sdk.Context
+	keeper *keeper.Keeper
 }
 
 func (s *KeeperTestSuite) SetupTest() {
@@ -35,79 +35,19 @@ func (s *KeeperTestSuite) SetupTest() {
 
 	s.ctx = testCtx.Ctx
 	s.keeper = keeper
-	s.authKeeper = supplyKeeper
 }
 
-func (s *KeeperTestSuite) TestMsgVerifyInvariant() {
-	// default params
-	constantFee := sdk.NewCoin(sdk.DefaultBondDenom, sdk.NewInt(1000))
-	err := s.keeper.SetConstantFee(s.ctx, constantFee)
-	s.Require().NoError(err)
-
-	sender := sdk.AccAddress([]byte("addr1_______________"))
-
-	s.authKeeper.EXPECT().SendCoinsFromAccountToModule(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(2)
-	s.keeper.RegisterRoute("bank", "total-supply", func(sdk.Context) (string, bool) { return "", false })
-
-	testCases := []struct {
-		name      string
-		input     *types.MsgVerifyInvariant
-		expErr    bool
-		expErrMsg string
-	}{
-		{
-			name: "empty sender not allowed",
-			input: &types.MsgVerifyInvariant{
-				Sender:              "",
-				InvariantModuleName: "bank",
-				InvariantRoute:      "total-supply",
-			},
-			expErr:    true,
-			expErrMsg: "empty address string is not allowed",
-		},
-		{
-			name: "invalid sender address",
-			input: &types.MsgVerifyInvariant{
-				Sender:              "invalid address",
-				InvariantModuleName: "bank",
-				InvariantRoute:      "total-supply",
-			},
-			expErr:    true,
-			expErrMsg: "decoding bech32 failed",
-		},
-		{
-			name: "unregistered invariant route",
-			input: &types.MsgVerifyInvariant{
-				Sender:              sender.String(),
-				InvariantModuleName: "module",
-				InvariantRoute:      "invalidroute",
-			},
-			expErr:    true,
-			expErrMsg: "unknown invariant",
-		},
-		{
-			name: "valid invariant",
-			input: &types.MsgVerifyInvariant{
-				Sender:              sender.String(),
-				InvariantModuleName: "bank",
-				InvariantRoute:      "total-supply",
-			},
-			expErr: false,
-		},
-	}
-
-	for _, tc := range testCases {
-		tc := tc
-		s.Run(tc.name, func() {
-			_, err = s.keeper.VerifyInvariant(s.ctx, tc.input)
-			if tc.expErr {
-				s.Require().Error(err)
-				s.Require().Contains(err.Error(), tc.expErrMsg)
-			} else {
-				s.Require().NoError(err)
-			}
-		})
-	}
+func (s *KeeperTestSuite) TestVerifyInvariantRetired() {
+	// No fee collector calls are expected, even for a registered invariant.
+	s.keeper.RegisterRoute("bank", "total-supply", func(sdk.Context) (string, bool) {
+		s.FailNow("retired request executed an invariant")
+		return "", false
+	})
+	msg := types.NewMsgVerifyInvariant(sdk.AccAddress([]byte("addr1_______________")), "bank", "total-supply")
+	resp, err := s.keeper.VerifyInvariant(s.ctx, msg)
+	s.Require().ErrorIs(err, sdkerrors.ErrNotSupported)
+	s.Require().Nil(resp)
+	s.Require().Empty(s.ctx.EventManager().Events())
 }
 
 func (s *KeeperTestSuite) TestMsgUpdateParams() {
