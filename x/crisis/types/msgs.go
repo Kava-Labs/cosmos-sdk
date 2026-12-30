@@ -42,12 +42,10 @@ func (msg MsgVerifyInvariant) GetSignBytes() []byte {
 	return sdk.MustSortJSON(bz)
 }
 
-// quick validity check
+// ValidateBasic rejects new verification requests before ante handlers run.
+// The message remains registered for decoding historical transactions.
 func (msg MsgVerifyInvariant) ValidateBasic() error {
-	if _, err := sdk.AccAddressFromBech32(msg.Sender); err != nil {
-		return sdkerrors.ErrInvalidAddress.Wrapf("invalid sender address: %s", err)
-	}
-	return nil
+	return sdkerrors.ErrNotSupported.Wrap("public invariant verification has been retired")
 }
 
 // FullInvariantRoute - get the messages full invariant route

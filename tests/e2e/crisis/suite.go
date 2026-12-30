@@ -1,15 +1,14 @@
 package crisis
 
 import (
-	"fmt"
+	"github.com/stretchr/testify/suite"
 
-	"github.com/cosmos/cosmos-sdk/client/flags"
-	clitestutil "github.com/cosmos/cosmos-sdk/testutil/cli"
+	"github.com/cosmos/cosmos-sdk/client/tx"
 	"github.com/cosmos/cosmos-sdk/testutil/network"
 	sdk "github.com/cosmos/cosmos-sdk/types"
-	"github.com/cosmos/cosmos-sdk/x/crisis/client/cli"
-	"github.com/cosmos/gogoproto/proto"
-	"github.com/stretchr/testify/suite"
+	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
+	authclient "github.com/cosmos/cosmos-sdk/x/auth/client"
+	"github.com/cosmos/cosmos-sdk/x/crisis/types"
 )
 
 type E2ETestSuite struct {
@@ -38,68 +37,23 @@ func (s *E2ETestSuite) TearDownSuite() {
 	s.network.Cleanup()
 }
 
-func (s *E2ETestSuite) TestNewMsgVerifyInvariantTxCmd() {
+func (s *E2ETestSuite) TestVerifyInvariantRetired() {
 	val := s.network.Validators[0]
+	ctx := val.ClientCtx
 
-	testCases := []struct {
-		name         string
-		args         []string
-		expectErr    bool
-		expectedCode uint32
-		respType     proto.Message
-	}{
-		{
-			"missing module",
-			[]string{
-				"", "total-supply",
-				fmt.Sprintf("--%s=%s", flags.FlagFrom, val.Address.String()),
-				fmt.Sprintf("--%s=true", flags.FlagSkipConfirmation),
-				fmt.Sprintf("--%s=%s", flags.FlagBroadcastMode, flags.BroadcastSync),
-				fmt.Sprintf("--%s=%s", flags.FlagFees, sdk.NewCoins(sdk.NewCoin(s.cfg.BondDenom, sdk.NewInt(10))).String()),
-			},
-			true, 0, nil,
-		},
-		{
-			"missing invariant route",
-			[]string{
-				"bank", "",
-				fmt.Sprintf("--%s=%s", flags.FlagFrom, val.Address.String()),
-				fmt.Sprintf("--%s=true", flags.FlagSkipConfirmation),
-				fmt.Sprintf("--%s=%s", flags.FlagBroadcastMode, flags.BroadcastSync),
-				fmt.Sprintf("--%s=%s", flags.FlagFees, sdk.NewCoins(sdk.NewCoin(s.cfg.BondDenom, sdk.NewInt(10))).String()),
-			},
-			true, 0, nil,
-		},
-		{
-			"valid traclientCtx.Codec.UnmarshalJSON(out.Bytes(), nsaction",
-			[]string{
-				"bank", "total-supply",
-				fmt.Sprintf("--%s=%s", flags.FlagFrom, val.Address.String()),
-				fmt.Sprintf("--%s=true", flags.FlagSkipConfirmation),
-				fmt.Sprintf("--%s=%s", flags.FlagBroadcastMode, flags.BroadcastSync),
-				fmt.Sprintf("--%s=%s", flags.FlagFees, sdk.NewCoins(sdk.NewCoin(s.cfg.BondDenom, sdk.NewInt(10))).String()),
-			},
-			false, 0, &sdk.TxResponse{},
-		},
-	}
+	// Submit signed bytes directly so client-side validation cannot mask a
+	// node that still accepts the retired message.
+	builder := ctx.TxConfig.NewTxBuilder()
+	s.Require().NoError(builder.SetMsgs(types.NewMsgVerifyInvariant(val.Address, "bank", "total-supply")))
+	builder.SetFeeAmount(sdk.NewCoins(sdk.NewInt64Coin(s.cfg.BondDenom, 10)))
+	builder.SetGasLimit(200000)
+	factory := tx.Factory{}.WithChainID(ctx.ChainID).WithKeybase(ctx.Keyring).WithTxConfig(ctx.TxConfig)
+	s.Require().NoError(authclient.SignTx(factory, ctx, val.Moniker, builder, false, true))
+	bz, err := ctx.TxConfig.TxEncoder()(builder.GetTx())
+	s.Require().NoError(err)
 
-	for _, tc := range testCases {
-		tc := tc
-
-		s.Run(tc.name, func() {
-			cmd := cli.NewMsgVerifyInvariantTxCmd()
-			clientCtx := val.ClientCtx
-
-			out, err := clitestutil.ExecTestCLICmd(clientCtx, cmd, tc.args)
-			if tc.expectErr {
-				s.Require().Error(err)
-			} else {
-				s.Require().NoError(err)
-				s.Require().NoError(clientCtx.Codec.UnmarshalJSON(out.Bytes(), tc.respType), out.String())
-
-				txResp := tc.respType.(*sdk.TxResponse)
-				s.Require().NoError(clitestutil.CheckTxCode(s.network, clientCtx, txResp.TxHash, tc.expectedCode))
-			}
-		})
-	}
+	result, err := ctx.BroadcastTxSync(bz)
+	s.Require().NoError(err)
+	s.Require().Equal(sdkerrors.ErrNotSupported.Codespace(), result.Codespace, result.RawLog)
+	s.Require().Equal(sdkerrors.ErrNotSupported.ABCICode(), result.Code, result.RawLog)
 }

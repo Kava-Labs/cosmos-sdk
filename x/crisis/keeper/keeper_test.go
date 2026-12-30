@@ -56,6 +56,31 @@ func TestAssertInvariants(t *testing.T) {
 	keeper.RegisterRoute("testModule", "testRoute1", func(sdk.Context) (string, bool) { return "", false })
 	require.NotPanics(t, func() { keeper.AssertInvariants(testCtx.Ctx) })
 
-	keeper.RegisterRoute("testModule", "testRoute2", func(sdk.Context) (string, bool) { return "", true })
-	require.Panics(t, func() { keeper.AssertInvariants(testCtx.Ctx) })
+	keeper.RegisterRoute("testModule", "testRoute2", func(sdk.Context) (string, bool) { return "details", true })
+	require.PanicsWithError(t, "invariant broken: details\nroute: testModule/testRoute2", func() {
+		keeper.AssertInvariants(testCtx.Ctx)
+	})
+}
+
+func TestOperatorInvariants(t *testing.T) {
+	key := sdk.NewKVStoreKey(types.StoreKey)
+	ctx := testutil.DefaultContextWithDB(t, key, sdk.NewTransientStoreKey("transient_test")).Ctx
+	cdc := moduletestutil.MakeTestEncodingConfig(crisis.AppModuleBasic{}).Codec
+	bank := crisistestutil.NewMockSupplyKeeper(gomock.NewController(t))
+	k := keeper.NewKeeper(cdc, key, 5, bank, "", "")
+	calls := 0
+	k.RegisterRoute("test", "counter", func(sdk.Context) (string, bool) {
+		calls++
+		return "", false
+	})
+
+	genesis := cdc.MustMarshalJSON(types.DefaultGenesisState())
+	crisis.NewAppModule(k, true, nil).InitGenesis(ctx, cdc, genesis)
+	require.Zero(t, calls)
+	crisis.NewAppModule(k, false, nil).InitGenesis(ctx, cdc, genesis)
+	require.Equal(t, 1, calls)
+	crisis.EndBlocker(ctx.WithBlockHeight(4), *k)
+	require.Equal(t, 1, calls)
+	crisis.EndBlocker(ctx.WithBlockHeight(5), *k)
+	require.Equal(t, 2, calls)
 }

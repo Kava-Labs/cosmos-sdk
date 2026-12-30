@@ -1,6 +1,8 @@
 package types
 
 import (
+	"google.golang.org/grpc"
+
 	"github.com/cosmos/cosmos-sdk/codec"
 	"github.com/cosmos/cosmos-sdk/codec/legacy"
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
@@ -27,6 +29,19 @@ func RegisterInterfaces(registry codectypes.InterfaceRegistry) {
 	)
 
 	msgservice.RegisterMsgServiceDesc(registry, &_Msg_serviceDesc)
+}
+
+// UpdateParamsServiceDesc limits execution to UpdateParams. Keep the generated
+// descriptor intact so RegisterInterfaces still registers historical responses.
+func UpdateParamsServiceDesc() *grpc.ServiceDesc {
+	desc := _Msg_serviceDesc
+	for _, method := range desc.Methods {
+		if method.MethodName == "UpdateParams" {
+			desc.Methods = []grpc.MethodDesc{method}
+			return &desc
+		}
+	}
+	panic("missing x/crisis UpdateParams method")
 }
 
 var (
