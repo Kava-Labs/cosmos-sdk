@@ -9,7 +9,11 @@ import (
 	"testing"
 
 	dbm "github.com/cometbft/cometbft-db"
+	abcicli "github.com/cometbft/cometbft/abci/client"
 	abci "github.com/cometbft/cometbft/abci/types"
+	cmtcfg "github.com/cometbft/cometbft/config"
+	cmtmempool "github.com/cometbft/cometbft/mempool"
+	mempoolv0 "github.com/cometbft/cometbft/mempool/v0"
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	tmproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	"github.com/cosmos/gogoproto/jsonpb"
@@ -646,34 +650,46 @@ func TestABCI_CheckTx(t *testing.T) {
 	require.Nil(t, storedBytes)
 }
 
+func newTimeoutSuite(t *testing.T) *BaseAppSuite {
+	t.Helper()
+	suite := NewBaseAppSuite(t, func(app *baseapp.BaseApp) {
+		app.SetAnteHandler(sdk.ChainAnteDecorators(
+			authante.NewSetUpContextDecorator(),
+			authante.NewTxTimeoutHeightDecorator(),
+		))
+	})
+	baseapptestutil.RegisterCounterServer(suite.baseApp.MsgServiceRouter(), NoopCounterServerImpl{})
+	return suite
+}
+
+func newTimeoutTx(t *testing.T, suite *BaseAppSuite, height, gas uint64) []byte {
+	t.Helper()
+	builder := suite.txConfig.NewTxBuilder()
+	require.NoError(t, builder.SetMsgs(&baseapptestutil.MsgCounter{}))
+	builder.SetGasLimit(gas)
+	builder.SetTimeoutHeight(height)
+	tx, err := suite.txConfig.TxEncoder()(builder.GetTx())
+	require.NoError(t, err)
+	return tx
+}
+
 func TestABCI_CheckTx_TimeoutHeightInitialBlock(t *testing.T) {
 	for _, initialHeight := range []int64{0, 1, 3} {
 		t.Run(fmt.Sprintf("initial height %d", initialHeight), func(t *testing.T) {
-			suite := NewBaseAppSuite(t, func(app *baseapp.BaseApp) {
-				app.SetAnteHandler(sdk.ChainAnteDecorators(
-					authante.NewSetUpContextDecorator(),
-					authante.NewTxTimeoutHeightDecorator(),
-				))
-			})
+			suite := newTimeoutSuite(t)
 			app := suite.baseApp
-			baseapptestutil.RegisterCounterServer(app.MsgServiceRouter(), NoopCounterServerImpl{})
 			app.InitChain(abci.RequestInitChain{
 				InitialHeight:   initialHeight,
 				ConsensusParams: &tmproto.ConsensusParams{},
 			})
 
 			height := max(initialHeight, 1)
-			builder := suite.txConfig.NewTxBuilder()
-			require.NoError(t, builder.SetMsgs(&baseapptestutil.MsgCounter{}))
-			builder.SetGasLimit(100_000)
-			builder.SetTimeoutHeight(uint64(height))
-			tx, err := suite.txConfig.TxEncoder()(builder.GetTx())
-			require.NoError(t, err)
+			tx := newTimeoutTx(t, suite, uint64(height), 100_000)
 
 			// The first block can still include a transaction expiring at its height.
 			check := app.CheckTx(abci.RequestCheckTx{Tx: tx})
 			require.True(t, check.IsOK(), check.Log)
-			_, _, err = app.Simulate(tx)
+			_, _, err := app.Simulate(tx)
 			require.NoError(t, err)
 			app.BeginBlock(abci.RequestBeginBlock{Header: tmproto.Header{Height: height}})
 			deliver := app.DeliverTx(abci.RequestDeliverTx{Tx: tx})
@@ -690,6 +706,53 @@ func TestABCI_CheckTx_TimeoutHeightInitialBlock(t *testing.T) {
 			require.ErrorIs(t, err, sdkerrors.ErrTxTimeoutHeight)
 		})
 	}
+}
+
+func TestABCI_CheckTx_TimeoutHeightGasReaping(t *testing.T) {
+	const maxGas = 100_000
+	suite := newTimeoutSuite(t)
+	app := suite.baseApp
+	app.InitChain(abci.RequestInitChain{
+		InitialHeight: 1,
+		ConsensusParams: &tmproto.ConsensusParams{
+			Block: &tmproto.BlockParams{MaxGas: maxGas},
+		},
+	})
+	app.BeginBlock(abci.RequestBeginBlock{Header: tmproto.Header{Height: 1}})
+	app.EndBlock(abci.RequestEndBlock{Height: 1})
+	app.Commit()
+
+	// CometBFT selects transactions before the SDK's default PrepareProposal.
+	client := abcicli.NewLocalClient(nil, app)
+	require.NoError(t, client.Start())
+	t.Cleanup(func() { require.NoError(t, client.Stop()) })
+	pool := mempoolv0.NewCListMempool(cmtcfg.DefaultMempoolConfig(), client, 1)
+	expiring := newTimeoutTx(t, suite, 2, maxGas)
+	eligible := newTimeoutTx(t, suite, 0, 1)
+	for _, tx := range [][]byte{expiring, eligible} {
+		require.NoError(t, pool.CheckTx(tx, nil, cmtmempool.TxInfo{}))
+	}
+	require.NoError(t, pool.FlushAppConn())
+	require.Equal(t, 2, pool.Size())
+	require.Equal(t, [][]byte{expiring}, pool.ReapMaxBytesMaxGas(-1, maxGas).ToSliceOfBytes())
+
+	// Commit an empty block. Recheck must remove the first transaction
+	// so the second one is available for the next proposal.
+	app.BeginBlock(abci.RequestBeginBlock{Header: tmproto.Header{Height: 2}})
+	app.EndBlock(abci.RequestEndBlock{Height: 2})
+	pool.Lock()
+	app.Commit()
+	err := pool.Update(2, nil, nil, nil, nil)
+	pool.Unlock()
+	require.NoError(t, err)
+	require.NoError(t, pool.FlushAppConn())
+	require.Equal(t, 1, pool.Size())
+	check := app.CheckTx(abci.RequestCheckTx{Tx: expiring})
+	require.Equal(t, sdkerrors.ErrTxTimeoutHeight.ABCICode(), check.Code, check.Log)
+	txs := pool.ReapMaxBytesMaxGas(-1, maxGas).ToSliceOfBytes()
+	require.Equal(t, [][]byte{eligible}, txs)
+	proposal := app.PrepareProposal(abci.RequestPrepareProposal{Height: 3, MaxTxBytes: 1000, Txs: txs})
+	require.Equal(t, [][]byte{eligible}, proposal.Txs)
 }
 
 func TestABCI_DeliverTx(t *testing.T) {
