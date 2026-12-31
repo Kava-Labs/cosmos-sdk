@@ -250,6 +250,58 @@ func TestCompactBitArrayGetSetIndex(t *testing.T) {
 	}
 }
 
+func TestGetSetIndexNeverCrashesOnInconsistentExtraBits(t *testing.T) {
+	// A CompactBitArray decoded from untrusted proto can have ExtraBitsStored
+	// inconsistent with len(Elems). Count() trusts ExtraBitsStored, so an index
+	// can pass the Count() guard yet fall outside Elems.
+	bA := &CompactBitArray{ExtraBitsStored: 9, Elems: []byte{0xff}}
+	require.Equal(t, 9, bA.Count())
+	for i := 0; i < bA.Count(); i++ {
+		require.NotPanics(t, func() { bA.GetIndex(i) })
+		require.NotPanics(t, func() { bA.SetIndex(i, true) })
+	}
+	// Indices backed by a real byte still resolve normally.
+	require.True(t, bA.GetIndex(0))
+	// Indices past the backing slice are rejected instead of panicking.
+	require.False(t, bA.GetIndex(8))
+	require.False(t, bA.SetIndex(8, true))
+}
+
+func TestCompactBitArrayIndexBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		array  *CompactBitArray
+		usable int
+	}{
+		{"nil", nil, 0},
+		{"empty", &CompactBitArray{}, 0},
+		{"one bit", NewCompactBitArray(1), 1},
+		{"full byte", NewCompactBitArray(8), 8},
+		{"partial last byte", NewCompactBitArray(9), 9},
+		{"two full bytes", NewCompactBitArray(16), 16},
+		{"missing last byte", &CompactBitArray{ExtraBitsStored: 9, Elems: []byte{0xff}}, 8},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := tc.array.Copy()
+			for _, i := range []int{-1, tc.usable} {
+				require.False(t, tc.array.GetIndex(i))
+				for _, value := range []bool{true, false} {
+					require.False(t, tc.array.SetIndex(i, value))
+					require.True(t, before.Equal(tc.array))
+				}
+			}
+			if tc.usable > 0 {
+				for _, i := range []int{0, tc.usable - 1} {
+					require.True(t, tc.array.SetIndex(i, true))
+					require.True(t, tc.array.GetIndex(i))
+					require.True(t, tc.array.SetIndex(i, false))
+					require.False(t, tc.array.GetIndex(i))
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkNumTrueBitsBefore(b *testing.B) {
 	ba, _ := randCompactBitArray(100)
 
