@@ -403,3 +403,28 @@ func TestIncrementSequenceDecorator(t *testing.T) {
 		require.Equal(t, tc.expectedSeq, suite.accountKeeper.GetAccount(suite.ctx, addr).GetSequence())
 	}
 }
+
+func TestConsumeMultisignatureVerificationGasMalformedBitArray(t *testing.T) {
+	params := types.DefaultParams()
+	pkSet, _ := generatePubKeysAndSignatures(3, []byte{1, 2, 3, 4}, false)
+	multisigKey := kmultisig.NewLegacyAminoPubKey(2, pkSet)
+
+	// more set bits than supplied signatures.
+	tooManyBits := multisig.NewMultisig(3)
+	tooManyBits.BitArray.SetIndex(0, true)
+	tooManyBits.BitArray.SetIndex(1, true)
+	tooManyBits.BitArray.SetIndex(2, true)
+
+	// bit array larger than the key set.
+	oversizedBits := &signing.MultiSignatureData{BitArray: cryptotypes.NewCompactBitArray(4)}
+	oversizedBits.BitArray.SetIndex(3, true)
+
+	for name, sig := range map[string]*signing.MultiSignatureData{
+		"more bits than signatures": tooManyBits,
+		"bit array exceeds key set": oversizedBits,
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Error(t, ante.ConsumeMultisignatureVerificationGas(sdk.NewInfiniteGasMeter(), sig, multisigKey, params, 0))
+		})
+	}
+}
