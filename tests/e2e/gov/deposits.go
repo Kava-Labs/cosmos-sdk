@@ -8,11 +8,13 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/cosmos/cosmos-sdk/client/flags"
+	"github.com/cosmos/cosmos-sdk/testutil"
 	clitestutil "github.com/cosmos/cosmos-sdk/testutil/cli"
 	"github.com/cosmos/cosmos-sdk/testutil/network"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/x/gov/client/cli"
 	govclitestutil "github.com/cosmos/cosmos-sdk/x/gov/client/testutil"
+	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 	v1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
 	"github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
 )
@@ -36,6 +38,17 @@ func (s *DepositTestSuite) SetupSuite() {
 	s.Require().NoError(err)
 }
 
+func (s *DepositTestSuite) requireCommitted(val *network.Validator, out testutil.BufferWriter) sdk.TxResponse {
+	var broadcast sdk.TxResponse
+	s.Require().NoError(val.ClientCtx.Codec.UnmarshalJSON(out.Bytes(), &broadcast), out.String())
+	s.Require().Zero(broadcast.Code, broadcast.RawLog)
+
+	res, err := clitestutil.GetTxResponse(s.network, val.ClientCtx, broadcast.TxHash)
+	s.Require().NoError(err)
+	s.Require().Zero(res.Code, res.RawLog)
+	return res
+}
+
 func (s *DepositTestSuite) submitProposal(val *network.Validator, initialDeposit sdk.Coin, name string) uint64 {
 	var exactArgs []string
 
@@ -43,7 +56,7 @@ func (s *DepositTestSuite) submitProposal(val *network.Validator, initialDeposit
 		exactArgs = append(exactArgs, fmt.Sprintf("--%s=%s", cli.FlagDeposit, initialDeposit.String()))
 	}
 
-	_, err := govclitestutil.MsgSubmitLegacyProposal(
+	out, err := govclitestutil.MsgSubmitLegacyProposal(
 		val.ClientCtx,
 		val.Address.String(),
 		fmt.Sprintf("Text Proposal %s", name),
@@ -52,19 +65,23 @@ func (s *DepositTestSuite) submitProposal(val *network.Validator, initialDeposit
 		exactArgs...,
 	)
 	s.Require().NoError(err)
-	s.Require().NoError(s.network.WaitForNextBlock())
-
-	// query proposals, return the last's id
-	cmd := cli.GetCmdQueryProposals()
-	args := []string{fmt.Sprintf("--%s=json", flags.FlagOutput)}
-	res, err := clitestutil.ExecTestCLICmd(val.ClientCtx, cmd, args)
-	s.Require().NoError(err)
-
-	var proposals v1.QueryProposalsResponse
-	err = s.cfg.Codec.UnmarshalJSON(res.Bytes(), &proposals)
-	s.Require().NoError(err)
-
-	return proposals.Proposals[len(proposals.Proposals)-1].Id
+	// Read the proposal ID from this committed transaction. The last item
+	// in the proposal list may belong to an earlier test.
+	txRes := s.requireCommitted(val, out)
+	for _, event := range txRes.Events {
+		if event.Type != govtypes.EventTypeSubmitProposal {
+			continue
+		}
+		for _, attr := range event.Attributes {
+			if attr.Key == govtypes.AttributeKeyProposalID {
+				id, err := strconv.ParseUint(attr.Value, 10, 64)
+				s.Require().NoError(err)
+				return id
+			}
+		}
+	}
+	s.FailNow("submit_proposal event missing proposal ID", "tx %s", txRes.TxHash)
+	return 0
 }
 
 func (s *DepositTestSuite) TearDownSuite() {
@@ -82,9 +99,9 @@ func (s *DepositTestSuite) TestQueryDepositsWithoutInitialDeposit() {
 
 	// deposit amount
 	depositAmount := sdk.NewCoin(s.cfg.BondDenom, v1.DefaultMinDepositTokens.Add(sdk.NewInt(50))).String()
-	_, err := govclitestutil.MsgDeposit(clientCtx, val.Address.String(), proposalID, depositAmount)
+	out, err := govclitestutil.MsgDeposit(clientCtx, val.Address.String(), proposalID, depositAmount)
 	s.Require().NoError(err)
-	s.Require().NoError(s.network.WaitForNextBlock())
+	s.requireCommitted(val, out)
 
 	// query deposit
 	deposit := s.queryDeposit(val, proposalID, false, "")
@@ -137,19 +154,22 @@ func (s *DepositTestSuite) TestQueryProposalAfterVotingPeriod() {
 	// query proposal
 	args = []string{proposalID, fmt.Sprintf("--%s=json", flags.FlagOutput)}
 	cmd = cli.GetCmdQueryProposal()
-	_, err = clitestutil.ExecTestCLICmd(val.ClientCtx, cmd, args)
+	out, err := clitestutil.ExecTestCLICmd(val.ClientCtx, cmd, args)
 	s.Require().NoError(err)
+	var proposal v1.Proposal
+	s.Require().NoError(val.ClientCtx.Codec.UnmarshalJSON(out.Bytes(), &proposal))
+	s.Require().Equal(id, proposal.Id)
 
-	// waiting for deposit and voting period to end
-	time.Sleep(25 * time.Second)
-
-	// query proposal
-	_, err = clitestutil.ExecTestCLICmd(val.ClientCtx, cmd, args)
-	s.Require().Error(err)
-	s.Require().Contains(err.Error(), fmt.Sprintf("proposal %s doesn't exist", proposalID))
+	// The proposal is deleted when the deposit period ends below the minimum.
+	missing := fmt.Sprintf("proposal %s doesn't exist", proposalID)
+	s.Require().Eventually(func() bool {
+		_, err = clitestutil.ExecTestCLICmd(val.ClientCtx, cli.GetCmdQueryProposal(), args)
+		return err != nil
+	}, time.Minute, time.Second, "proposal %s still exists after the deposit period", proposalID)
+	s.Require().Contains(err.Error(), missing)
 
 	// query deposits
-	deposits := s.queryDeposits(val, proposalID, true, "proposal 3 doesn't exist")
+	deposits := s.queryDeposits(val, proposalID, true, missing)
 	s.Require().Nil(deposits)
 }
 
