@@ -303,13 +303,16 @@ func (s *E2ETestSuite) TestCLISignBatch() {
 	s.Require().NoError(err)
 
 	// Send coins from validator to multisig.
-	_, err = s.createBankMsg(
+	out, err := s.createBankMsg(
 		val,
 		addr,
 		sdk.NewCoins(sdk.NewInt64Coin(s.cfg.BondDenom, 1000)),
 	)
 	s.Require().NoError(err)
-	s.Require().NoError(s.network.WaitForNextBlock())
+	var txRes sdk.TxResponse
+	s.Require().NoError(val.ClientCtx.Codec.UnmarshalJSON(out.Bytes(), &txRes))
+	s.Require().Zero(txRes.Code, txRes.RawLog)
+	s.Require().NoError(clitestutil.CheckTxCode(s.network, val.ClientCtx, txRes.TxHash, 0))
 
 	// fetch the sequence after a tx, should be incremented.
 	_, seq1, err := val.ClientCtx.AccountRetriever.GetAccountNumberSequence(val.ClientCtx, val.Address)
@@ -1019,13 +1022,16 @@ func (s *E2ETestSuite) TestCLIMultisignSortSignatures() {
 
 	// Send coins from validator to multisig.
 	sendTokens := sdk.NewInt64Coin(s.cfg.BondDenom, 10)
-	_, err = s.createBankMsg(
+	out, err := s.createBankMsg(
 		val1,
 		addr,
 		sdk.NewCoins(sendTokens),
 	)
 	s.Require().NoError(err)
-	s.Require().NoError(s.network.WaitForNextBlock())
+	var txRes sdk.TxResponse
+	s.Require().NoError(val1.ClientCtx.Codec.UnmarshalJSON(out.Bytes(), &txRes))
+	s.Require().Zero(txRes.Code, txRes.RawLog)
+	s.Require().NoError(clitestutil.CheckTxCode(s.network, val1.ClientCtx, txRes.TxHash, 0))
 
 	resp, err = clitestutil.QueryBalancesExec(val1.ClientCtx, addr)
 	s.Require().NoError(err)
